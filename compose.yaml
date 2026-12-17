@@ -1,0 +1,61 @@
+name: dataagent-demo
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run setup_env.py}
+    ports:
+      - "127.0.0.1:${DB_PORT:-43318}:3306"
+    volumes:
+      - commerce:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 4s
+      timeout: 3s
+      retries: 30
+  init:
+    image: dataagent-demo-api:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "-c", "python ../database/seed_demo.py && python migrate.py"]
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      READER_PASSWORD: ${READER_PASSWORD:?missing}
+      APP_PASSWORD: ${APP_PASSWORD:?missing}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?missing}
+  api:
+    image: dataagent-demo-api:local
+    pull_policy: never
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      READER_PASSWORD: ${READER_PASSWORD}
+      APP_PASSWORD: ${APP_PASSWORD}
+      MODEL_MODE: ${MODEL_MODE:-demo}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_URL: ${MODEL_URL:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/ready', timeout=6)"]
+      interval: 4s
+      retries: 15
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "127.0.0.1:${WEB_PORT:-18088}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  commerce:
